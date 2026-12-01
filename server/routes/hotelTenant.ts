@@ -62,14 +62,19 @@ export const resolveRequestHotelTenant = async (request: Request): Promise<Resol
   const hostname = hostnameFromRequest(request);
   if (!hostname) throw new Error("Hotel domain is missing");
 
-  const previewOrganizationId = process.env.BUILDER_PREVIEW_TENANT_ORGANIZATION_ID;
   const isBuilderPreviewHost = hostname.endsWith(".projects.builder.my")
     || hostname === "localhost"
     || hostname === "127.0.0.1"
     || hostname === "::1";
-  if (process.env.NODE_ENV === "development" && isBuilderPreviewHost && previewOrganizationId) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(previewOrganizationId)) {
-      throw new Error("Builder preview tenant configuration is invalid");
+  const isVercelHost = hostname.endsWith(".vercel.app");
+  const tenantOverride = process.env.NODE_ENV === "development" && isBuilderPreviewHost
+    ? process.env.BUILDER_PREVIEW_TENANT_ORGANIZATION_ID
+    : isVercelHost
+      ? process.env.VERCEL_PREVIEW_TENANT_ORGANIZATION_ID
+      : undefined;
+  if (tenantOverride) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantOverride)) {
+      throw new Error("Preview tenant configuration is invalid");
     }
     const previewTenants = await readService<Array<{
       organization_id: string;
@@ -78,10 +83,10 @@ export const resolveRequestHotelTenant = async (request: Request): Promise<Resol
       primary_color: string | null;
       accent_color: string | null;
     }>>(
-      `hotel_tenant_settings?organization_id=eq.${encodeURIComponent(previewOrganizationId)}&is_active=eq.true&select=organization_id,display_name,logo_url,primary_color,accent_color&limit=1`,
+      `hotel_tenant_settings?organization_id=eq.${encodeURIComponent(tenantOverride)}&is_active=eq.true&select=organization_id,display_name,logo_url,primary_color,accent_color&limit=1`,
     );
     const previewTenant = previewTenants[0];
-    if (!previewTenant) throw new Error("Builder preview hotel is not active");
+    if (!previewTenant) throw new Error("Preview hotel is not active");
     return {
       organizationId: previewTenant.organization_id,
       domain: hostname,
